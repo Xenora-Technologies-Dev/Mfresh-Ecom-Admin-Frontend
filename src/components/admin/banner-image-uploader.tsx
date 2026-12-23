@@ -117,7 +117,8 @@ export function BannerImageUploader({
                   setUploadStatus("idle");
                   setError("");
                 }}
-                className="absolute right-0.5 top-0.5 rounded-full bg-black/60 p-0.5 text-white"
+                aria-label="Remove image"
+            className="absolute right-0.5 top-0.5 rounded-full bg-black/60 p-0.5 text-white"
               >
                 <X className="h-3 w-3" />
               </button>

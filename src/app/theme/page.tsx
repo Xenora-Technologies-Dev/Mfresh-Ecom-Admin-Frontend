@@ -17,7 +17,9 @@ import { Input, Label } from "@/components/ui/input";
 import { ThemePreview } from "@/components/admin/theme-preview";
 import { LogoUploader } from "@/components/admin/logo-uploader";
 import { useUploadGuard } from "@/hooks/use-upload-guard";
+import { toast } from "sonner";
 import { settingsApi } from "@/lib/api";
+import { formatApiError } from "@/lib/utils";
 import {
   DEFAULT_THEME,
   THEME_PRESETS,
@@ -107,6 +109,7 @@ export default function ThemePage() {
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
     },
+    onError: (err) => toast.error(formatApiError(err)),
   });
 
   const applyThemePreset = (presetId: ThemePresetId) => {

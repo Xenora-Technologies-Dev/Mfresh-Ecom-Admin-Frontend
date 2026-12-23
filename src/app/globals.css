@@ -12,6 +12,8 @@
   --foreground: #1a2e44;
   --muted: #5c6b7f;
   --border: #dde3ec;
+  --light-gray: #f4f6f9;
+  --dark-gray: #1a2e44;
 }
 
 @theme inline {
@@ -26,6 +28,8 @@
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-border: var(--border);
+  --color-light-gray: var(--light-gray);
+  --color-dark-gray: var(--dark-gray);
   --font-sans: var(--font-plus-jakarta);
 }
 

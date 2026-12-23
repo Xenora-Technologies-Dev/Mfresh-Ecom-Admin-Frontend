@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import { CheckCircle2, ImageIcon, Upload, X, XCircle } from "lucide-react";
+import { useConfirm } from "@/providers/confirm-provider";
 import { toast } from "sonner";
 import { Label } from "@/components/ui/input";
 import { uploadImage, deleteImage, storageUrl } from "@/lib/api/client";
@@ -37,6 +38,7 @@ export function ProductSlotUploader({
   aspectClass = "aspect-[4/3]",
   className,
 }: ProductSlotUploaderProps) {
+  const confirm = useConfirm();
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<"idle" | "success" | "error">("idle");
 
@@ -95,12 +97,12 @@ export function ProductSlotUploader({
 
   const remove = async () => {
     if (!value) return;
-    if (
-      !confirm(
-        `Remove this ${label.toLowerCase()}? You can upload a new one before saving.`,
-      )
-    )
-      return;
+    const answer = await confirm({
+      title: `Remove this ${label.toLowerCase()}?`,
+      description: "You can upload a new one before saving.",
+      confirmLabel: "Remove photo",
+    });
+    if (answer !== "confirm") return;
     if (isNewUpload) {
       try {
         await deleteImage(value.id);

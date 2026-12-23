@@ -2,12 +2,15 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Database, Download, Upload } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { backupApi } from "@/lib/api";
-import { formatDate } from "@/lib/utils";
+import { formatApiError, formatDate } from "@/lib/utils";
+import { useConfirm } from "@/providers/confirm-provider";
 
 export default function BackupPage() {
   const qc = useQueryClient();
+  const confirm = useConfirm();
   const { data: backups, isLoading } = useQuery({
     queryKey: ["backups"],
     queryFn: () => backupApi.list(),
@@ -15,15 +18,20 @@ export default function BackupPage() {
 
   const createBackup = useMutation({
     mutationFn: () => backupApi.create(),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["backups"] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["backups"] });
+      toast.success("Backup created");
+    },
+    onError: (err) => toast.error(formatApiError(err)),
   });
 
   const restoreBackup = useMutation({
     mutationFn: (filename: string) => backupApi.restore(filename),
     onSuccess: () => {
-      alert("Restore completed successfully");
-      qc.invalidateQueries();
+      toast.success("Restore completed");
+      void qc.invalidateQueries();
     },
+    onError: (err) => toast.error(formatApiError(err)),
   });
 
   return (
@@ -80,13 +88,14 @@ export default function BackupPage() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => {
-                    if (
-                      confirm(
-                        "Restore will replace all current data. Continue?",
-                      )
-                    )
-                      restoreBackup.mutate(b.filename);
+                  onClick={async () => {
+                    const answer = await confirm({
+                      title: `Restore the backup from ${formatDate(b.createdAt)}?`,
+                      description:
+                        "This replaces the current products, categories, suppliers, customers, banners, homepage and settings with the ones in the backup. Anything added since then is lost. Create a new backup first.",
+                      confirmLabel: "Replace everything",
+                    });
+                    if (answer === "confirm") restoreBackup.mutate(b.filename);
                   }}
                   disabled={restoreBackup.isPending}
                 >

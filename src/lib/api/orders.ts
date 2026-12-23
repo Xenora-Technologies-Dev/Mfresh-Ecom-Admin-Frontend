@@ -3,9 +3,30 @@ import { api, qs, type ListParams, type PaginatedResponse } from "./client";
 export type OrderKind = "BUYER_ORDER" | "SELLER_LISTING";
 export type OrderStatus =
   | "PLACED"
+  | "OPENED"
+  | "RECEIVED"
+  | "NEW"
+  | "CONTACTED"
+  | "QUOTED"
+  | "CLOSED"
   | "UNDER_VERIFICATION"
   | "VERIFIED"
   | "REJECTED"
+  | "CANCELLED";
+
+/** Buyer enquiries nobody has answered yet (same list as the server) */
+export const WAITING = "OPENED,RECEIVED,NEW,PLACED";
+
+export type EnquiryChannel = "WEB" | "WHATSAPP";
+
+/** Statuses staff can set on a buyer enquiry */
+export type EnquiryStatus =
+  | "OPENED"
+  | "RECEIVED"
+  | "NEW"
+  | "CONTACTED"
+  | "QUOTED"
+  | "CLOSED"
   | "CANCELLED";
 
 export interface OrderItem {
@@ -25,12 +46,15 @@ export interface Order {
   orderNumber: string;
   kind: OrderKind;
   status: OrderStatus;
-  clerkUserId: string;
+  channel: EnquiryChannel;
+  clerkUserId: string | null;
   userName: string;
-  userEmail: string;
+  userEmail: string | null;
   userPhone?: string | null;
   userCompany?: string | null;
   userCountry?: string | null;
+  deliverTo?: string | null;
+  buyerNote?: string | null;
   productName?: string | null;
   productDescription?: string | null;
   productOrigin?: string | null;
@@ -49,7 +73,9 @@ export interface Order {
 
 export interface OrderListParams extends ListParams {
   kind?: OrderKind;
-  status?: OrderStatus;
+  channel?: EnquiryChannel;
+  /** One status, or several with commas */
+  status?: string;
   clerkUserId?: string;
 }
 
@@ -65,7 +91,7 @@ export const ordersApi = {
   updateStatus: (
     id: string,
     data: {
-      status: "NEW" | "CONTACTED" | "QUOTED" | "CLOSED" | "CANCELLED";
+      status: EnquiryStatus;
       adminNotes?: string;
     },
   ) =>

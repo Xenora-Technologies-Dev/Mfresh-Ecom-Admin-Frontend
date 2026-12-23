@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -11,17 +13,81 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { BannerImageUploader } from "@/components/admin/banner-image-uploader";
 import { useUploadGuard } from "@/hooks/use-upload-guard";
-import { bannersApi } from "@/lib/api";
+import { bannersApi, settingsApi } from "@/lib/api";
 import { storageUrl } from "@/lib/api/client";
-import { downloadCsv, formatApiError } from "@/lib/utils";
+import { readHomepageLayout } from "@/lib/homepage-layout";
+import { cn, downloadCsv, formatApiError } from "@/lib/utils";
+import { useConfirm } from "@/providers/confirm-provider";
 
 const BANNER_TYPES = [
-  { value: "HERO_SLIDER", label: "Hero Slider" },
-  { value: "OFFER", label: "Offer Banner" },
-  { value: "CATEGORY", label: "Category Banner" },
-  { value: "POPUP", label: "Popup Banner" },
-  { value: "MOBILE", label: "Mobile Banner" },
+  {
+    value: "HERO_SLIDER",
+    label: "Main banner",
+    hint: "The large banners at the top of the homepage. Use a 1920 × 800 image with the text in it; the whole banner opens the link.",
+  },
+  {
+    value: "OFFER",
+    label: "Offer",
+    hint: "Smaller cards in the homepage’s Offers section, with the title and text below the image.",
+  },
+  {
+    value: "MOBILE",
+    label: "Main banner for phones",
+    hint: "Replaces the main banner on phones. The first one replaces the first main banner, the second one the second, by order number.",
+  },
 ];
+
+/** CATEGORY and POPUP banners exist in older data but show nowhere. */
+const typeLabel = (type: unknown) =>
+  BANNER_TYPES.find((t) => t.value === type)?.label ?? "Not used on the website";
+
+/** The banner as buyers will see it. */
+function BannerPreview({ form }: { form: Record<string, unknown> }) {
+  const src = storageUrl(String(form.imageUrl || form.image || ""));
+  const isOffer = form.type === "OFFER";
+  const image = src ? (
+    <Image
+      src={src}
+      alt=""
+      fill
+      className={isOffer ? "object-cover" : "object-contain"}
+      unoptimized
+    />
+  ) : (
+    <span className="flex h-full items-center justify-center text-xs text-muted">
+      Add an image to see it here
+    </span>
+  );
+
+  return (
+    <div className="space-y-1.5">
+      <p className="text-sm font-medium">Preview</p>
+      <div className="rounded-xl bg-background p-4">
+        {isOffer ? (
+          <div className="mx-auto max-w-72 overflow-hidden rounded-xl border border-border bg-white shadow-sm">
+            <div className="relative aspect-[16/9] bg-white">{image}</div>
+            <div className="p-4">
+              <p className="line-clamp-2 text-sm font-bold">{String(form.title || "Title")}</p>
+              <p className="mt-1 line-clamp-2 text-xs text-muted">{String(form.subtitle ?? "")}</p>
+              <p className="mt-3 text-xs font-semibold text-emerald-700">
+                {String(form.ctaText || "Learn More")} →
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div
+            className={cn(
+              "relative mx-auto aspect-[12/5] overflow-hidden rounded-xl bg-white shadow-sm",
+              form.type === "MOBILE" && "max-w-72",
+            )}
+          >
+            {image}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function toBannerPayload(form: Record<string, unknown>) {
   return {
@@ -89,7 +155,12 @@ const baseColumns: ColumnDef<Record<string, unknown>, unknown>[] = [
     },
   },
   { accessorKey: "title", header: "Title" },
-  { accessorKey: "type", header: "Type" },
+  {
+    accessorKey: "type",
+    header: "Shown as",
+    enableSorting: false,
+    cell: ({ getValue }) => typeLabel(getValue()),
+  },
   {
     accessorKey: "isEnabled",
     header: "Enabled",
@@ -102,7 +173,12 @@ const baseColumns: ColumnDef<Record<string, unknown>, unknown>[] = [
 
 export default function BannersPage() {
   const qc = useQueryClient();
-  const [typeFilter, setTypeFilter] = useState("");
+  const confirm = useConfirm();
+  const searchParams = useSearchParams();
+  const [typeFilter, setTypeFilter] = useState(() => {
+    const type = searchParams.get("type") ?? "";
+    return BANNER_TYPES.some((t) => t.value === type) ? type : "";
+  });
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState("sortOrder");
@@ -137,9 +213,23 @@ export default function BannersPage() {
     queryFn: () => bannersApi.list(params),
   });
 
+  const { data: settings } = useQuery({
+    queryKey: ["settings"],
+    queryFn: () => settingsApi.list(),
+  });
+  const offersOff =
+    settings !== undefined &&
+    !readHomepageLayout(
+      settings.find((s) => s.key === "homepage_layout")?.value,
+    ).find((s) => s.key === "offers")?.enabled;
+
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!form.title) throw new Error("Title is required.");
+      const link = String(form.ctaLink ?? "").trim();
+      if (link && !/^(\/|https:\/\/)/.test(link)) {
+        throw new Error("The link must start with / or https://");
+      }
       if (!form.type) throw new Error("Banner type is required.");
       const payload = toBannerPayload(form);
       if (editing?.id) return bannersApi.update(editing.id as string, payload);
@@ -167,6 +257,30 @@ export default function BannersPage() {
     onError: (err) => toast.error(formatApiError(err)),
   });
 
+  const askDelete = async (row: Record<string, unknown>) => {
+    const id = row.id as string;
+    const enabled = Boolean(row.isEnabled);
+    const answer = await confirm({
+      title: `Delete the banner “${String(row.title)}”?`,
+      description: enabled
+        ? "Hiding takes it off the website and keeps it here for later. Deleting cannot be undone."
+        : "It is already hidden from the website. Deleting cannot be undone.",
+      alternativeLabel: enabled ? "Hide from the website" : undefined,
+      confirmLabel: "Delete permanently",
+    });
+    if (answer === "alternative") hideMutation.mutate(id);
+    if (answer === "confirm") deleteMutation.mutate(id);
+  };
+
+  const hideMutation = useMutation({
+    mutationFn: (id: string) => bannersApi.toggle(id, false),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["banners"] });
+      toast.success("Banner hidden");
+    },
+    onError: (err) => toast.error(formatApiError(err)),
+  });
+
   const actionColumns: ColumnDef<Record<string, unknown>, unknown>[] = [
     ...baseColumns,
     {
@@ -177,6 +291,7 @@ export default function BannersPage() {
           <Button
             variant="ghost"
             size="icon"
+            aria-label="Edit"
             onClick={() => {
               setEditing(row.original);
               setForm(toBannerForm(row.original));
@@ -188,10 +303,8 @@ export default function BannersPage() {
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => {
-              if (confirm("Delete this banner?"))
-                deleteMutation.mutate(row.original.id as string);
-            }}
+            aria-label="Delete"
+            onClick={() => void askDelete(row.original)}
           >
             <Trash2 className="h-4 w-4 text-red-500" />
           </Button>
@@ -228,8 +341,19 @@ export default function BannersPage() {
         ))}
       </div>
 
+      {offersOff && (typeFilter === "" || typeFilter === "OFFER") && (
+        <p className="rounded-lg border border-border bg-white px-4 py-3 text-sm">
+          Offer banners are not on the homepage at the moment. Check their texts
+          and links first, then switch on Offers under{" "}
+          <Link href="/homepage-sections" className="font-medium text-primary underline">
+            Homepage
+          </Link>
+          .
+        </p>
+      )}
+
       <DataTable
-        title="Banner Management"
+        title="Banners"
         columns={actionColumns}
         data={data?.data ?? []}
         total={data?.meta.total ?? 0}
@@ -279,15 +403,17 @@ export default function BannersPage() {
             </h3>
             <div className="space-y-4">
               <div className="space-y-1.5">
-                <Label>Title *</Label>
+                <Label htmlFor="banner-title">Title *</Label>
                 <Input
+                  id="banner-title"
                   value={String(form.title ?? "")}
                   onChange={(e) => setForm({ ...form, title: e.target.value })}
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>Subtitle</Label>
+                <Label htmlFor="banner-subtitle">Subtitle</Label>
                 <Input
+                  id="banner-subtitle"
                   value={String(form.subtitle ?? "")}
                   onChange={(e) =>
                     setForm({ ...form, subtitle: e.target.value })
@@ -298,12 +424,15 @@ export default function BannersPage() {
                 value={form.image as string | undefined}
                 imageUrl={form.imageUrl as string | undefined}
                 bannerId={editing?.id as string | undefined}
-                onChange={(path) => setForm({ ...form, image: path })}
+                onChange={(path, url) =>
+                  setForm((prev) => ({ ...prev, image: path, imageUrl: url }))
+                }
                 onUploadingChange={setImageUploading}
               />
               <div className="space-y-1.5">
-                <Label>CTA Text</Label>
+                <Label htmlFor="banner-ctaText">Button text</Label>
                 <Input
+                  id="banner-ctaText"
                   value={String(form.ctaText ?? "")}
                   onChange={(e) =>
                     setForm({ ...form, ctaText: e.target.value })
@@ -312,8 +441,9 @@ export default function BannersPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>CTA Link</Label>
+                <Label htmlFor="banner-ctaLink">Link</Label>
                 <Input
+                  id="banner-ctaLink"
                   value={String(form.ctaLink ?? "")}
                   onChange={(e) =>
                     setForm({ ...form, ctaLink: e.target.value })
@@ -321,16 +451,21 @@ export default function BannersPage() {
                   placeholder="e.g. /products"
                 />
                 <p className="text-xs text-muted">
-                  Hero sliders on the storefront link the entire slide to this URL.
+                  A page on your website, such as /products or /categories/rice, or a
+                  full https:// address.
                 </p>
               </div>
               <div className="space-y-1.5">
-                <Label>Banner Type *</Label>
+                <Label htmlFor="banner-type">Shown as *</Label>
                 <select
+                  id="banner-type"
                   value={String(form.type ?? "HERO_SLIDER")}
                   onChange={(e) => setForm({ ...form, type: e.target.value })}
                   className="flex h-10 w-full rounded-lg border border-border px-3 text-sm"
                 >
+                  {!BANNER_TYPES.some((t) => t.value === form.type) && (
+                    <option value={String(form.type)}>{typeLabel(form.type)}</option>
+                  )}
                   {BANNER_TYPES.map((t) => (
                     <option key={t.value} value={t.value}>
                       {t.label}
@@ -338,12 +473,15 @@ export default function BannersPage() {
                   ))}
                 </select>
                 <p className="text-xs text-muted">
-                  <strong>Hero Slider</strong> → homepage hero. <strong>Offer</strong> → promo cards (if section is used).
+                  {BANNER_TYPES.find((t) => t.value === form.type)?.hint ??
+                    "This older type shows nowhere. Choose another one to use the banner."}
                 </p>
               </div>
+              <BannerPreview form={form} />
               <div className="space-y-1.5">
-                <Label>Sort Order</Label>
+                <Label htmlFor="banner-sortOrder">Sort Order</Label>
                 <Input
+                  id="banner-sortOrder"
                   type="number"
                   value={String(form.sortOrder ?? "")}
                   onChange={(e) =>

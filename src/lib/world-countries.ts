@@ -150,13 +150,26 @@ export function isoCodeToEmoji(code: string): string {
   );
 }
 
+/** Other spellings used in the product data. */
+const COUNTRY_ALIASES: Record<string, string> = {
+  uae: "AE",
+  uk: "GB",
+  usa: "US",
+  "united states of america": "US",
+  "united republic of tanzania": "TZ",
+  "russian federation": "RU",
+  "viet nam": "VN",
+  türkiye: "TR",
+};
+
 export function resolveCountryCode(nameOrCode: string): string | null {
   const raw = nameOrCode.trim();
   if (!raw) return null;
   if (/^[a-zA-Z]{2}$/.test(raw)) return raw.toUpperCase();
-  const lower = raw.toLowerCase();
+  // "India (Kerala)" is India
+  const lower = raw.replace(/\s*\(.*\)$/, "").toLowerCase();
   const hit = WORLD_COUNTRIES.find((c) => c.name.toLowerCase() === lower);
-  return hit?.code ?? null;
+  return hit?.code ?? COUNTRY_ALIASES[lower] ?? null;
 }
 
 export function getCircleFlagUrlFromCode(code: string): string | null {

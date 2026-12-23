@@ -30,3 +30,17 @@ export function getSelectableCountries(): CountryOption[] {
     flag: isoCodeToEmoji(c.code),
   }));
 }
+
+/** Product.country can hold several countries: "Oman, India". */
+export function splitCountries(value?: string | null): string[] {
+  const seen = new Set<string>();
+  return (value ?? "")
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => {
+      const key = name.toLowerCase();
+      if (!name || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}

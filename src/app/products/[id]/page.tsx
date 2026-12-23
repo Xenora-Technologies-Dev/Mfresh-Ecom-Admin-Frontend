@@ -11,12 +11,16 @@ import {
   ProductImagesManager,
   splitProductImages,
 } from "@/components/admin/product-images-manager";
-import { ProductSpecsForm } from "@/components/admin/product-specs-form";
-import { CountrySelect } from "@/components/admin/country-select";
+import {
+  ProductSpecsForm,
+  type ProductSpecs,
+} from "@/components/admin/product-specs-form";
+import { CountryMultiSelect } from "@/components/admin/country-select";
 import type { UploadedImage } from "@/components/admin/multi-image-uploader";
 import { useUploadGuard } from "@/hooks/use-upload-guard";
 import { productsApi, categoriesApi } from "@/lib/api";
 import { storageUrl } from "@/lib/api/client";
+import { PRICE_TERM, PRICE_UNIT } from "@/lib/price-basis";
 import { formatApiError } from "@/lib/utils";
 
 type ImageUrlRow = {
@@ -29,14 +33,9 @@ type ImageUrlRow = {
   original?: string | null;
 };
 
-function normalizeSpecs(raw: unknown): Record<string, string> {
+function normalizeSpecs(raw: unknown): ProductSpecs {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-  return Object.fromEntries(
-    Object.entries(raw as Record<string, unknown>).map(([k, v]) => [
-      k,
-      v == null ? "" : String(v),
-    ]),
-  );
+  return raw as ProductSpecs;
 }
 
 function mapApiImages(raw: unknown): UploadedImage[] {
@@ -76,13 +75,8 @@ function buildFormFromProduct(p: Record<string, unknown>) {
   };
 }
 
-function productsListHref(returnPage: string | null, isNew: boolean) {
-  // New products sort to the top (createdAt desc) → page 1.
-  // Edits return to the page the user came from.
-  if (isNew) return "/products";
-  const page = Number(returnPage);
-  if (Number.isFinite(page) && page > 1) return `/products?page=${page}`;
-  return "/products";
+function productsListHref(listQuery: string | null, isNew: boolean) {
+  return listQuery && !isNew ? `/products?${listQuery}` : "/products";
 }
 
 export default function ProductFormPage() {
@@ -106,8 +100,7 @@ function ProductFormPageContent() {
   const qc = useQueryClient();
   const isNew = params.id === "new";
   const productId = isNew ? null : (params.id as string);
-  const returnPage = searchParams.get("returnPage");
-  const listHref = productsListHref(returnPage, isNew);
+  const listHref = productsListHref(searchParams.get("return"), isNew);
   const hydratedId = useRef<string | null>(null);
 
   const [form, setForm] = useState<Record<string, unknown>>({
@@ -148,9 +141,9 @@ function ProductFormPageContent() {
   );
 
   const specs =
-    (form.specifications as Record<string, string> | null | undefined) ?? {};
+    (form.specifications as ProductSpecs | null | undefined) ?? {};
 
-  const setSpecs = (next: Record<string, string>) =>
+  const setSpecs = (next: ProductSpecs) =>
     setForm((f) => ({ ...f, specifications: next }));
 
   const {
@@ -210,7 +203,7 @@ function ProductFormPageContent() {
         !form.categoryId
       ) {
         throw new Error(
-          "Please fill in all required fields: name, min price, max price, unit, MOQ, and category.",
+          "Please fill in all required fields: name, min price, max price, MOQ unit, MOQ, and category.",
         );
       }
 
@@ -332,7 +325,7 @@ function ProductFormPageContent() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label>Min Price (USD) *</Label>
+            <Label>Min {PRICE_TERM} price (USD per {PRICE_UNIT}) *</Label>
             <Input
               type="number"
               min={0}
@@ -347,7 +340,7 @@ function ProductFormPageContent() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label>Max Price (USD) *</Label>
+            <Label>Max {PRICE_TERM} price (USD per {PRICE_UNIT}) *</Label>
             <Input
               type="number"
               min={0}
@@ -362,9 +355,9 @@ function ProductFormPageContent() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label>Unit *</Label>
+            <Label>MOQ unit *</Label>
             <Input
-              placeholder="e.g. kg, box, carton"
+              placeholder="e.g. FCL, MT, CTN, kg"
               value={String(form.unit ?? "")}
               onChange={(e) => setForm({ ...form, unit: e.target.value })}
             />
@@ -389,11 +382,15 @@ function ProductFormPageContent() {
             ) : null}
           </div>
           <div className="space-y-1.5">
-            <Label>Country</Label>
-            <CountrySelect
+            <Label>Countries of origin</Label>
+            <CountryMultiSelect
               value={String(form.country ?? "")}
               onChange={(country) => setForm({ ...form, country })}
             />
+            <p className="text-xs text-muted">
+              Add every country this product comes from. The storefront shows all
+              their flags.
+            </p>
           </div>
           <div className="space-y-1.5">
             <Label>Category *</Label>

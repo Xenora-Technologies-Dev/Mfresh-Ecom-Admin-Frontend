@@ -9,13 +9,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { productsApi } from "@/lib/api";
 import { storageUrl } from "@/lib/api/client";
+import { CountryFlags } from "@/components/admin/country-select";
+import { PRICE_TERM, PRICE_UNIT } from "@/lib/price-basis";
 import { formatApiError, formatPriceUsd } from "@/lib/utils";
-
-function productsListHref(returnPage: string | null) {
-  const page = Number(returnPage);
-  if (Number.isFinite(page) && page > 1) return `/products?page=${page}`;
-  return "/products";
-}
 
 function ProductViewPageContent() {
   const params = useParams();
@@ -23,11 +19,11 @@ function ProductViewPageContent() {
   const searchParams = useSearchParams();
   const qc = useQueryClient();
   const productId = params.id as string;
-  const listHref = productsListHref(searchParams.get("returnPage"));
-  const editHref =
-    listHref === "/products"
-      ? `/products/${productId}`
-      : `/products/${productId}?returnPage=${searchParams.get("returnPage")}`;
+  const listQuery = searchParams.get("return");
+  const listHref = listQuery ? `/products?${listQuery}` : "/products";
+  const editHref = listQuery
+    ? `/products/${productId}?return=${encodeURIComponent(listQuery)}`
+    : `/products/${productId}`;
 
   const { data: product, isLoading } = useQuery({
     queryKey: ["product", productId],
@@ -105,19 +101,19 @@ function ProductViewPageContent() {
         <div className="space-y-4 rounded-xl border border-border bg-white p-6">
           <dl className="grid gap-3 text-sm">
             <div>
-              <dt className="text-muted">Min Price</dt>
+              <dt className="text-muted">Min {PRICE_TERM} price</dt>
               <dd className="font-semibold">
                 {formatPriceUsd(Number(product.minPrice ?? product.price))}
-                /{String(product.unit ?? product.moqUnit ?? "")}
+                /{PRICE_UNIT}
               </dd>
             </div>
             <div>
-              <dt className="text-muted">Max Price</dt>
+              <dt className="text-muted">Max {PRICE_TERM} price</dt>
               <dd className="font-semibold">
                 {formatPriceUsd(
                   Number(product.maxPrice ?? product.minPrice ?? product.price),
                 )}
-                /{String(product.unit ?? product.moqUnit ?? "")}
+                /{PRICE_UNIT}
               </dd>
             </div>
             <div>
@@ -128,8 +124,10 @@ function ProductViewPageContent() {
               </dd>
             </div>
             <div>
-              <dt className="text-muted">Country</dt>
-              <dd>{(product.country as string) ?? "—"}</dd>
+              <dt className="text-muted">Countries of origin</dt>
+              <dd>
+                <CountryFlags countries={product.country as string | null} />
+              </dd>
             </div>
             <div>
               <dt className="text-muted">Category</dt>

@@ -6,10 +6,11 @@ import {
   getCircleFlagUrl,
   getCountryMeta,
   getSelectableCountries,
+  splitCountries,
 } from "@/lib/countries";
 import { cn } from "@/lib/utils";
 
-function FlagIcon({ country, size = 20 }: { country: string; size?: number }) {
+export function FlagIcon({ country, size = 20 }: { country: string; size?: number }) {
   const [failed, setFailed] = useState(false);
   const url = getCircleFlagUrl(country);
   const { flag } = getCountryMeta(country);
@@ -45,6 +46,10 @@ interface CountrySelectProps {
   value: string;
   onChange: (country: string) => void;
   placeholder?: string;
+  /** Text on the closed control when nothing is selected */
+  emptyLabel?: string;
+  /** Country codes to leave out of the list */
+  exclude?: string[];
   className?: string;
 }
 
@@ -52,6 +57,8 @@ export function CountrySelect({
   value,
   onChange,
   placeholder = "Search country…",
+  emptyLabel = "Select country…",
+  exclude,
   className,
 }: CountrySelectProps) {
   const [open, setOpen] = useState(false);
@@ -71,8 +78,11 @@ export function CountrySelect({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return countries;
-    return countries.filter(
+    const available = exclude?.length
+      ? countries.filter((c) => !exclude.includes(c.code))
+      : countries;
+    if (!q) return available;
+    return available.filter(
       (c) =>
         c.name.toLowerCase().includes(q) ||
         c.code.toLowerCase().includes(q) ||
@@ -81,7 +91,7 @@ export function CountrySelect({
         (q === "uk" && c.code === "GB") ||
         (q === "usa" && c.code === "US"),
     );
-  }, [countries, query]);
+  }, [countries, exclude, query]);
 
   useEffect(() => {
     if (!open) return;
@@ -116,7 +126,7 @@ export function CountrySelect({
             <span className="truncate font-medium">{value}</span>
           </span>
         ) : (
-          <span className="text-muted">Select country…</span>
+          <span className="text-muted">{emptyLabel}</span>
         )}
         <span className="flex shrink-0 items-center gap-1">
           {value ? (
@@ -195,5 +205,77 @@ export function CountrySelect({
         </div>
       )}
     </div>
+  );
+}
+
+interface CountryMultiSelectProps {
+  /** Comma-separated list, e.g. "Oman, India" */
+  value: string;
+  onChange: (countries: string) => void;
+}
+
+/** Picks one or more countries; each shows as a chip with its flag. */
+export function CountryMultiSelect({ value, onChange }: CountryMultiSelectProps) {
+  const selected = splitCountries(value);
+
+  return (
+    <div className="space-y-2">
+      {selected.length > 0 && (
+        <ul className="flex flex-wrap gap-2">
+          {selected.map((name) => (
+            <li
+              key={name}
+              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background py-1 pl-1.5 pr-1 text-sm"
+            >
+              <FlagIcon country={name} size={18} />
+              <span>{name}</span>
+              <button
+                type="button"
+                aria-label={`Remove ${name}`}
+                className="rounded-full p-1 text-muted hover:bg-gray-200 hover:text-dark-gray"
+                onClick={() =>
+                  onChange(selected.filter((n) => n !== name).join(", "))
+                }
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <CountrySelect
+        value=""
+        emptyLabel={selected.length ? "Add another country…" : "Add country…"}
+        exclude={selected.map((name) => getCountryMeta(name).code)}
+        onChange={(name) => {
+          if (name) onChange([...selected, name].join(", "));
+        }}
+      />
+    </div>
+  );
+}
+
+/** Read-only flags and names for lists and detail pages. */
+export function CountryFlags({
+  countries,
+  flagsOnly = false,
+}: {
+  countries?: string | null;
+  flagsOnly?: boolean;
+}) {
+  const names = splitCountries(countries);
+  if (!names.length) return <>—</>;
+  return (
+    <span
+      className="inline-flex flex-wrap items-center gap-x-3 gap-y-1"
+      title={names.join(", ")}
+    >
+      {names.map((name) => (
+        <span key={name} className="inline-flex items-center gap-1.5">
+          <FlagIcon country={name} size={18} />
+          <span className={flagsOnly ? "sr-only" : undefined}>{name}</span>
+        </span>
+      ))}
+    </span>
   );
 }

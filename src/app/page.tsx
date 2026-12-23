@@ -1,110 +1,233 @@
 "use client";
 
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Package, Users, Truck, FolderTree, PanelTop } from "lucide-react";
+import { ArrowRight, ClipboardList, Clock, Mail, Store } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { dashboardApi } from "@/lib/api";
-import { formatDate, formatPriceUsd } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
-const statCards = [
-  { key: "products", label: "Products", icon: Package, color: "bg-primary/10 text-primary" },
-  { key: "customers", label: "Customers", icon: Users, color: "bg-blue-100 text-blue-700" },
-  { key: "suppliers", label: "Suppliers", icon: Truck, color: "bg-secondary/10 text-secondary" },
-  { key: "categories", label: "Categories", icon: FolderTree, color: "bg-purple-100 text-purple-700" },
-  { key: "banners", label: "Banners", icon: PanelTop, color: "bg-pink-100 text-pink-700" },
-];
+function waitingFor(date: string): string {
+  const hours = Math.floor((Date.now() - new Date(date).getTime()) / 3_600_000);
+  if (hours < 1) return "Just now";
+  if (hours < 24) return `${hours} h`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "1 day" : `${days} days`;
+}
+
+function Panel({
+  title,
+  href,
+  linkText,
+  children,
+}: {
+  title: string;
+  href: string;
+  linkText: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="rounded-xl border border-border bg-white shadow-sm">
+      <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
+        <h3 className="font-semibold">{title}</h3>
+        <Link
+          href={href}
+          className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-primary hover:underline"
+        >
+          {linkText}
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+const EMPTY = "px-5 py-10 text-center text-sm text-muted";
+const ROW =
+  "flex items-center justify-between gap-3 px-5 py-3 text-sm hover:bg-background";
 
 export default function DashboardPage() {
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["dashboard"],
     queryFn: () => dashboardApi.stats(),
-    retry: false,
+    refetchInterval: 60_000,
   });
 
-  if (error) {
+  if (isError && !data) {
     return (
-      <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-amber-800">
-        <h2 className="font-semibold">Backend not connected</h2>
-        <p className="mt-2 text-sm">
-          Start the API server: <code className="rounded bg-amber-100 px-1">cd Backend && npm run start:dev</code>
+      <div
+        role="alert"
+        className="mx-auto max-w-lg rounded-xl border border-border bg-white p-8 text-center"
+      >
+        <h2 className="text-lg font-semibold">The dashboard could not load</h2>
+        <p className="mt-2 text-sm text-muted">
+          The server may be starting up, which can take up to a minute. Your data
+          is not affected.
         </p>
-        <p className="mt-1 text-sm">
-          Ensure PostgreSQL is running and run <code className="rounded bg-amber-100 px-1">npm run prisma:migrate</code>
-        </p>
+        <Button
+          className="mt-5"
+          disabled={isFetching}
+          onClick={() => void refetch()}
+        >
+          {isFetching ? "Trying again…" : "Try again"}
+        </Button>
       </div>
     );
   }
 
+  const cards = [
+    {
+      label: "Waiting for a reply",
+      value: data?.enquiries.waiting,
+      href: "/orders?view=all&status=waiting",
+      icon: Clock,
+      urgent: true,
+    },
+    {
+      label: "New enquiries, last 7 days",
+      value: data?.enquiries.new,
+      href: "/orders?view=all",
+      icon: ClipboardList,
+    },
+    {
+      label: "Unread messages",
+      value: data?.unreadMessages,
+      href: "/messages",
+      icon: Mail,
+    },
+    {
+      label: "Seller products to review",
+      value: data?.enquiries.listingsToReview,
+      href: "/orders?view=seller&status=waiting",
+      icon: Store,
+    },
+  ];
+
+  const catalogue = [
+    { label: "Products", value: data?.counts.products, href: "/products" },
+    {
+      label: "Hidden products",
+      value: data?.catalogue.hidden,
+      href: "/products?status=hidden",
+    },
+    {
+      label: "On the storefront without a photo",
+      value: data?.catalogue.withoutPhoto,
+      href: "/products?status=visible&photo=missing",
+    },
+    { label: "Categories", value: data?.counts.categories, href: "/categories" },
+    { label: "Customers", value: data?.counts.customers, href: "/customers" },
+  ];
+
   return (
-    <div className="space-y-8">
-      <div>
-        <h2 className="text-2xl font-bold">Operations Dashboard</h2>
-        <p className="text-muted">Marketplace overview and management</p>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        {statCards.map((card) => (
-          <div
-            key={card.key}
-            className="rounded-xl border border-border bg-white p-5 shadow-sm"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-muted">{card.label}</p>
-                <p className="mt-1 text-3xl font-bold">
-                  {isLoading ? "—" : data?.counts[card.key] ?? 0}
-                </p>
-              </div>
-              <div className={`rounded-xl p-3 ${card.color}`}>
-                <card.icon className="h-5 w-5" />
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="rounded-xl border border-border bg-white shadow-sm">
-        <div className="border-b border-border px-6 py-4">
-          <h3 className="font-semibold">Recent Products</h3>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border bg-background/50">
-                <th className="px-6 py-3 text-left font-medium">Name</th>
-                <th className="px-6 py-3 text-left font-medium">Category</th>
-                <th className="px-6 py-3 text-left font-medium">Supplier</th>
-                <th className="px-6 py-3 text-left font-medium">Price</th>
-                <th className="px-6 py-3 text-left font-medium">Created</th>
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading ? (
-                <tr>
-                  <td colSpan={5} className="px-6 py-8 text-center text-muted">
-                    Loading...
-                  </td>
-                </tr>
-              ) : (
-                (data?.recentProducts ?? []).map((p) => (
-                  <tr key={p.id as string} className="border-b border-border last:border-0">
-                    <td className="px-6 py-3 font-medium">{p.name as string}</td>
-                    <td className="px-6 py-3 text-muted">
-                      {(p.category as { name?: string })?.name ?? "—"}
-                    </td>
-                    <td className="px-6 py-3 text-muted">
-                      {(p.supplier as { name?: string })?.name ?? "—"}
-                    </td>
-                    <td className="px-6 py-3">{formatPriceUsd(p.price as number)}</td>
-                    <td className="px-6 py-3 text-muted">
-                      {formatDate(p.createdAt as string)}
-                    </td>
-                  </tr>
-                ))
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {cards.map((card) => {
+          const highlight = card.urgent && Boolean(card.value);
+          return (
+            <Link
+              key={card.label}
+              href={card.href}
+              className={cn(
+                "rounded-xl border bg-white p-5 shadow-sm transition-colors hover:border-primary",
+                highlight ? "border-amber-400" : "border-border",
               )}
-            </tbody>
-          </table>
-        </div>
+            >
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm text-muted">{card.label}</p>
+                <card.icon
+                  className={cn(
+                    "h-5 w-5 shrink-0",
+                    highlight ? "text-amber-600" : "text-muted",
+                  )}
+                />
+              </div>
+              <p className="mt-2 text-3xl font-bold">{card.value ?? "—"}</p>
+            </Link>
+          );
+        })}
       </div>
+
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <Panel
+          title="Waiting longest"
+          href="/orders?view=all&status=waiting"
+          linkText="See all"
+        >
+          {isLoading ? (
+            <p className={EMPTY}>Loading…</p>
+          ) : !data?.waitingEnquiries.length ? (
+            <p className={EMPTY}>Every enquiry has been answered.</p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {data.waitingEnquiries.map((enquiry) => (
+                <li key={enquiry.id}>
+                  <Link href={`/orders?view=all&status=waiting&id=${enquiry.id}`} className={ROW}>
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">
+                        {enquiry.userName}
+                      </span>
+                      <span className="block truncate text-xs text-muted">
+                        {enquiry.orderNumber} ·{" "}
+                        {enquiry.channel === "WHATSAPP" ? "WhatsApp" : "Website"} ·{" "}
+                        {enquiry._count.items}{" "}
+                        {enquiry._count.items === 1 ? "product" : "products"}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-muted">
+                      {waitingFor(enquiry.createdAt)}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+
+        <Panel title="Most enquired, last 90 days" href="/products" linkText="All products">
+          {isLoading ? (
+            <p className={EMPTY}>Loading…</p>
+          ) : !data?.mostEnquired.length ? (
+            <p className={EMPTY}>
+              Products appear here once buyers start sending enquiries.
+            </p>
+          ) : (
+            <ol className="divide-y divide-border">
+              {data.mostEnquired.map((product) => (
+                <li key={product.id}>
+                  <Link href={`/products/${product.id}/view`} className={ROW}>
+                    <span className="min-w-0 truncate font-medium">
+                      {product.name}
+                      {(!product.isActive || product.soldOut) && (
+                        <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                          {product.isActive ? "Sold out" : "Hidden"}
+                        </span>
+                      )}
+                    </span>
+                    <span className="shrink-0 text-muted">
+                      {product.enquiries}{" "}
+                      {product.enquiries === 1 ? "enquiry" : "enquiries"}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Panel>
+      </div>
+
+      <section className="rounded-xl border border-border bg-white shadow-sm">
+        <h3 className="border-b border-border px-5 py-4 font-semibold">Catalogue</h3>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-5">
+          {catalogue.map((item) => (
+            <Link key={item.label} href={item.href} className="px-5 py-4 hover:bg-background">
+              <p className="text-xl font-bold">{item.value ?? "—"}</p>
+              <p className="text-sm text-muted">{item.label}</p>
+            </Link>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

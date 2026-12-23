@@ -7,6 +7,7 @@ import { PortalShell } from "@/components/layout/portal-shell";
 import { PortalAuthGuard } from "@/components/layout/portal-auth-guard";
 import { QueryProvider } from "@/providers/query-provider";
 import { ToastProvider } from "@/providers/toast-provider";
+import { ConfirmProvider } from "@/providers/confirm-provider";
 import "./globals.css";
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -59,6 +60,7 @@ export default function RootLayout({
           <RedirectToTasks />
           <QueryProvider>
             <ToastProvider />
+            <ConfirmProvider>
             <PortalAuthGuard>
               <PortalShell>
                 <Suspense
@@ -72,6 +74,7 @@ export default function RootLayout({
                 </Suspense>
               </PortalShell>
             </PortalAuthGuard>
+            </ConfirmProvider>
           </QueryProvider>
         </ApiAuthProvider>
         </ClerkProvider>
