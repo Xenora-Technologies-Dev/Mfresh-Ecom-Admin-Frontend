@@ -1,11 +1,41 @@
 import { api, type ListParams, type PaginatedResponse, qs } from "./client";
+import type { EnquiryChannel, OrderStatus } from "./orders";
+
+export interface DashboardStats {
+  counts: Record<string, number>;
+  enquiries: { new: number; waiting: number; listingsToReview: number };
+  unreadMessages: number;
+  catalogue: { hidden: number; withoutPhoto: number };
+  /** Longest wait first */
+  waitingEnquiries: {
+    id: string;
+    orderNumber: string;
+    channel: EnquiryChannel;
+    status: OrderStatus;
+    userName: string;
+    createdAt: string;
+    _count: { items: number };
+  }[];
+  mostEnquired: {
+    id: string;
+    name: string;
+    isActive: boolean;
+    soldOut: boolean;
+    enquiries: number;
+  }[];
+}
+
+/** One change for several products; only the fields given are changed. */
+export interface ProductChange {
+  isActive?: boolean;
+  soldOut?: boolean;
+  featured?: boolean;
+  isNew?: boolean;
+  categoryId?: string;
+}
 
 export const dashboardApi = {
-  stats: () =>
-    api<{
-      counts: Record<string, number>;
-      recentProducts: Record<string, unknown>[];
-    }>("/dashboard/stats"),
+  stats: () => api<DashboardStats>("/dashboard/stats"),
 };
 
 export const categoriesApi = {
@@ -29,6 +59,11 @@ export const productsApi = {
     api("/products", { method: "POST", body: JSON.stringify(data) }),
   update: (id: string, data: Record<string, unknown>) =>
     api(`/products/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  bulkUpdate: (ids: string[], change: ProductChange) =>
+    api<{ updated: number }>("/products/bulk", {
+      method: "PATCH",
+      body: JSON.stringify({ ids, ...change }),
+    }),
   remove: (id: string) => api(`/products/${id}`, { method: "DELETE" }),
   export: (p: ListParams) => api<string>(`/products/export${qs(p)}`),
   checkName: (name: string, excludeId?: string) =>
@@ -148,8 +183,8 @@ export const leadsApi = {
     }),
 };
 
-export { ordersApi } from "./orders";
-export type { Order, OrderKind, OrderStatus, OrderItem, OrderListParams } from "./orders";
+export { ordersApi, WAITING } from "./orders";
+export type { EnquiryStatus, Order, OrderKind, OrderStatus, OrderItem, OrderListParams } from "./orders";
 
 export const backupApi = {
   list: () => api<{ filename: string; createdAt: string }[]>("/backup"),

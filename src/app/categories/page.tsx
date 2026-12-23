@@ -7,6 +7,7 @@ import { type ColumnDef } from "@tanstack/react-table";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import Image from "next/image";
 import { DataTable } from "@/components/admin/data-table";
+import { useConfirm } from "@/providers/confirm-provider";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { CategoryImageUploader } from "@/components/admin/category-image-uploader";
@@ -65,6 +66,7 @@ const columns: ColumnDef<Record<string, unknown>, unknown>[] = [
 
 export default function CategoriesPage() {
   const qc = useQueryClient();
+  const confirm = useConfirm();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState("createdAt");
@@ -116,6 +118,29 @@ export default function CategoriesPage() {
     onError: (err: Error) => toast.error(formatApiError(err)),
   });
 
+  const hideMutation = useMutation({
+    mutationFn: (id: string) => categoriesApi.update(id, { isActive: false }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["categories"] });
+      toast.success("Category hidden from the storefront");
+    },
+    onError: (err: Error) => toast.error(formatApiError(err)),
+  });
+
+  const askDelete = async (row: Record<string, unknown>) => {
+    const id = row.id as string;
+    const active = row.isActive !== false;
+    const answer = await confirm({
+      title: `Delete “${String(row.name)}”?`,
+      description:
+        "Hiding takes the category off the storefront and keeps it here. Deleting cannot be undone, and only works when no products use the category.",
+      alternativeLabel: active ? "Hide from storefront" : undefined,
+      confirmLabel: "Delete permanently",
+    });
+    if (answer === "alternative") hideMutation.mutate(id);
+    if (answer === "confirm") deleteMutation.mutate(id);
+  };
+
   const actionColumns: ColumnDef<Record<string, unknown>, unknown>[] = [
     ...columns,
     {
@@ -126,6 +151,7 @@ export default function CategoriesPage() {
           <Button
             variant="ghost"
             size="icon"
+            aria-label="Edit"
             onClick={() => {
               setEditing(row.original);
               setForm(toCategoryForm(row.original));
@@ -137,10 +163,8 @@ export default function CategoriesPage() {
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => {
-              if (confirm("Delete this record?"))
-                deleteMutation.mutate(row.original.id as string);
-            }}
+            aria-label="Delete"
+            onClick={() => void askDelete(row.original)}
           >
             <Trash2 className="h-4 w-4 text-red-500" />
           </Button>

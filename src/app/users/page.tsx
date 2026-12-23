@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { formatDate } from "@/lib/utils";
+import { useConfirm } from "@/providers/confirm-provider";
 import {
   inviteAdmin,
   listPortalAdmins,
@@ -15,6 +16,7 @@ import {
 
 export default function UsersPage() {
   const qc = useQueryClient();
+  const confirm = useConfirm();
   const [email, setEmail] = useState("");
   const [pending, startTransition] = useTransition();
   const [revokingId, setRevokingId] = useState<string | null>(null);
@@ -46,8 +48,13 @@ export default function UsersPage() {
     });
   };
 
-  const onRevoke = (invitationId: string) => {
-    if (!confirm("Revoke this invitation? The invite link will stop working.")) return;
+  const onRevoke = async (invitationId: string, email: string) => {
+    const answer = await confirm({
+      title: `Revoke the invitation for ${email}?`,
+      description: "The invite link will stop working. You can invite them again.",
+      confirmLabel: "Revoke invitation",
+    });
+    if (answer !== "confirm") return;
     setRevokingId(invitationId);
     startTransition(async () => {
       const res = await revokeAdminInvitation(invitationId);
@@ -221,7 +228,7 @@ export default function UsersPage() {
                       size="sm"
                       className="text-red-600 hover:bg-red-50 hover:text-red-700"
                       disabled={pending && revokingId === inv.id}
-                      onClick={() => onRevoke(inv.id)}
+                      onClick={() => void onRevoke(inv.id, inv.email)}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       Revoke

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { type ColumnDef } from "@tanstack/react-table";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import { DataTable } from "@/components/admin/data-table";
+import { useConfirm } from "@/providers/confirm-provider";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { downloadCsv } from "@/lib/utils";
@@ -45,6 +46,7 @@ export function ResourcePage({
   extraParams,
 }: ResourcePageProps) {
   const qc = useQueryClient();
+  const confirm = useConfirm();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState("createdAt");
@@ -93,6 +95,30 @@ export function ResourcePage({
     onError: (err: Error) => toast.error(err.message || "Failed to delete"),
   });
 
+  const hideMutation = useMutation({
+    mutationFn: (id: string) => updateFn!(id, { isActive: false }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [queryKey] });
+      toast.success("Hidden. Nothing was deleted.");
+    },
+    onError: (err: Error) => toast.error(err.message || "Failed to hide"),
+  });
+
+  const askDelete = async (row: Record<string, unknown>) => {
+    const id = row.id as string;
+    const canHide = Boolean(updateFn) && row.isActive === true;
+    const answer = await confirm({
+      title: `Delete “${String(row.name ?? row.businessName ?? row.title ?? "this record")}”?`,
+      description: canHide
+        ? "Hiding keeps the record so you can bring it back later. Deleting cannot be undone."
+        : "This cannot be undone.",
+      alternativeLabel: canHide ? "Hide instead" : undefined,
+      confirmLabel: "Delete permanently",
+    });
+    if (answer === "alternative") hideMutation.mutate(id);
+    if (answer === "confirm") deleteMutation.mutate(id);
+  };
+
   const actionColumns: ColumnDef<Record<string, unknown>, unknown>[] = [
     ...columns,
     {
@@ -104,6 +130,7 @@ export function ResourcePage({
             <Button
               variant="ghost"
               size="icon"
+              aria-label="Edit"
               onClick={() => {
                 setEditing(row.original);
                 setForm(row.original);
@@ -117,10 +144,8 @@ export function ResourcePage({
             <Button
               variant="ghost"
               size="icon"
-              onClick={() => {
-                if (confirm("Delete this record?"))
-                  deleteMutation.mutate(row.original.id as string);
-              }}
+              aria-label="Delete"
+              onClick={() => void askDelete(row.original)}
             >
               <Trash2 className="h-4 w-4 text-red-500" />
             </Button>

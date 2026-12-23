@@ -4,10 +4,13 @@ import Link from "next/link";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Palette } from "lucide-react";
+import { toast } from "sonner";
+import { WhatsAppSettingsCard } from "@/components/admin/whatsapp-settings-card";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { settingsApi } from "@/lib/api";
 import { BASE_CURRENCY, CURRENCY_OPTIONS } from "@/lib/currency";
+import { formatApiError } from "@/lib/utils";
 
 
 
@@ -25,51 +28,41 @@ export default function SettingsPage() {
 
 
 
-  const [form, setForm] = useState<Record<string, string>>({});
+  // Only what the admin typed. Other settings (theme, FAQs, testimonials) are
+  // not text and must never be sent back from this page.
+  const [edits, setEdits] = useState<Record<string, string>>({});
 
+  const saved = (key: string) => {
+    const value = settings?.find((s) => s.key === key)?.value;
+    return value == null ? "" : String(value);
+  };
 
-
-  useQuery({
-
-    queryKey: ["settings-form"],
-
-    queryFn: async () => {
-
-      const s = await settingsApi.list();
-
-      const map: Record<string, string> = {};
-
-      s.forEach((item) => {
-
-        map[item.key as string] = String(item.value ?? "");
-
-      });
-
-      setForm(map);
-
-      return map;
-
-    },
-
+  const field = (key: string) => ({
+    value: edits[key] ?? saved(key),
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
+      setEdits((prev) => ({ ...prev, [key]: e.target.value })),
   });
 
-
+  const changes = Object.entries(edits)
+    .map(([key, value]) => ({ key, value: value.trim() }))
+    .filter(({ key, value }) => value !== saved(key));
 
   const save = useMutation({
-
-    mutationFn: () =>
-
-      settingsApi.bulk(
-
-        Object.entries(form).map(([key, value]) => ({ key, value })),
-
-      ),
-
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["settings"] }),
-
+    mutationFn: async () => {
+      const badRate = changes.find(
+        ({ key, value }) =>
+          key.startsWith("exchange_rate_") && !(Number(value) > 0),
+      );
+      if (badRate) throw new Error("Exchange rates must be above 0.");
+      return settingsApi.bulk(changes);
+    },
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["settings"] });
+      setEdits({});
+      toast.success("Settings saved");
+    },
+    onError: (err) => toast.error(formatApiError(err)),
   });
-
-
 
   const fields = [
 
@@ -118,6 +111,8 @@ export default function SettingsPage() {
 
 
 
+      {settings ? <WhatsAppSettingsCard settings={settings} /> : null}
+
       <div className="rounded-xl border border-border bg-white p-6 shadow-sm">
 
         <h3 className="mb-4 font-semibold">Currency</h3>
@@ -156,7 +151,7 @@ export default function SettingsPage() {
 
             <Label>Default Display Currency</Label>
 
-            <Input value={form.default_currency ?? BASE_CURRENCY} readOnly className="bg-background" />
+            <Input value={saved("default_currency") || BASE_CURRENCY} readOnly className="bg-background" />
 
             <p className="text-xs text-muted">Base currency is fixed to USD for international consistency.</p>
 
@@ -174,9 +169,7 @@ export default function SettingsPage() {
 
                 step="0.0001"
 
-                value={form[f.key] ?? ""}
-
-                onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                {...field(f.key)}
 
                 placeholder={f.hint}
 
@@ -210,9 +203,7 @@ export default function SettingsPage() {
 
               <Input
 
-                value={form[f.key] ?? ""}
-
-                onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                {...field(f.key)}
 
               />
 
@@ -226,7 +217,10 @@ export default function SettingsPage() {
 
         )}
 
-        <Button onClick={() => save.mutate()} disabled={save.isPending}>
+        <Button
+          onClick={() => save.mutate()}
+          disabled={save.isPending || isLoading || changes.length === 0}
+        >
 
           {save.isPending ? "Saving..." : "Save Settings"}
 

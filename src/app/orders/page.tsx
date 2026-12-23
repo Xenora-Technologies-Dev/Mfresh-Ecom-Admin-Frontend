@@ -1,18 +1,28 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { PRICE_TERM, PRICE_UNIT } from "@/lib/price-basis";
+import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Eye, Search, X, CheckCircle2, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
-import { ordersApi, type Order, type OrderKind } from "@/lib/api";
+import { InboxTabs, type InboxView } from "@/components/admin/inbox-tabs";
+import {
+  ordersApi,
+  WAITING,
+  type EnquiryStatus,
+  type Order,
+  type OrderListParams,
+} from "@/lib/api";
 import { storageUrl } from "@/lib/api/client";
 import { cn, formatApiError, formatDate } from "@/lib/utils";
 import { toast } from "sonner";
 
 function statusClass(status: string) {
   switch (status) {
+    case "OPENED":
     case "PLACED":
     case "NEW":
       return "bg-sky-100 text-sky-800";
@@ -24,6 +34,7 @@ function statusClass(status: string) {
       return "bg-gray-100 text-gray-700";
     case "UNDER_VERIFICATION":
       return "bg-amber-100 text-amber-800";
+    case "RECEIVED":
     case "VERIFIED":
       return "bg-emerald-100 text-emerald-800";
     case "REJECTED":
@@ -35,9 +46,43 @@ function statusClass(status: string) {
   }
 }
 
-function kindLabel(kind: OrderKind) {
-  return kind === "SELLER_LISTING" ? "Seller listing" : "Buyer enquiry";
+function kindLabel(order: Order) {
+  if (order.kind === "SELLER_LISTING") return "Seller listing";
+  return order.channel === "WHATSAPP" ? "WhatsApp enquiry" : "Website enquiry";
 }
+
+function statusLabel(status: string) {
+  if (status === "OPENED") return "Opened in WhatsApp";
+  if (status === "RECEIVED") return "Received";
+  if (status === "PLACED") return "New";
+  const words = status.replaceAll("_", " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+type EnquiryView = Exclude<InboxView, "messages">;
+
+const VIEWS: Record<EnquiryView, OrderListParams> = {
+  whatsapp: { kind: "BUYER_ORDER", channel: "WHATSAPP" },
+  website: { kind: "BUYER_ORDER", channel: "WEB" },
+  all: { kind: "BUYER_ORDER" },
+  seller: { kind: "SELLER_LISTING" },
+};
+
+type StatusFilter = { key: string; label: string; status?: string };
+
+const BUYER_STATUSES: StatusFilter[] = [
+  { key: "", label: "Any status" },
+  { key: "waiting", label: "Waiting for a reply", status: WAITING },
+  { key: "answered", label: "Contacted or quoted", status: "CONTACTED,QUOTED" },
+  { key: "closed", label: "Closed", status: "CLOSED,CANCELLED" },
+];
+
+const SELLER_STATUSES: StatusFilter[] = [
+  { key: "", label: "Any status" },
+  { key: "waiting", label: "To review", status: "UNDER_VERIFICATION" },
+  { key: "answered", label: "Published", status: "VERIFIED" },
+  { key: "closed", label: "Rejected", status: "REJECTED" },
+];
 
 function OrderDetailModal({
   order,
@@ -62,6 +107,8 @@ function OrderDetailModal({
           : "Listing rejected",
       );
       void qc.invalidateQueries({ queryKey: ["orders"] });
+      void qc.invalidateQueries({ queryKey: ["order"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
       setConfirmAction(null);
       onClose();
     },
@@ -74,16 +121,24 @@ function OrderDetailModal({
   const statusMutation = useMutation({
     mutationFn: () =>
       ordersApi.updateStatus(order.id, {
-        status: enquiryStatus as "NEW" | "CONTACTED" | "QUOTED" | "CLOSED" | "CANCELLED",
+        status: enquiryStatus as EnquiryStatus,
         adminNotes: adminNotes.trim() || undefined,
       }),
     onSuccess: () => {
       toast.success("Enquiry updated");
       void qc.invalidateQueries({ queryKey: ["orders"] });
+      void qc.invalidateQueries({ queryKey: ["order"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
       onClose();
     },
     onError: (err) => toast.error(formatApiError(err)),
   });
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const isListing = order.kind === "SELLER_LISTING";
   const canReview =
@@ -105,7 +160,7 @@ function OrderDetailModal({
         <div className="flex items-start justify-between gap-3 border-b border-border px-6 py-4">
           <div>
             <p className="text-xs font-medium uppercase tracking-wide text-muted">
-              {kindLabel(order.kind)}
+              {kindLabel(order)}
             </p>
             <h2 className="text-xl font-bold text-foreground">{order.orderNumber}</h2>
             <span
@@ -114,7 +169,7 @@ function OrderDetailModal({
                 statusClass(order.status),
               )}
             >
-              {order.status.replaceAll("_", " ")}
+              {statusLabel(order.status)}
             </span>
           </div>
           <button
@@ -137,7 +192,7 @@ function OrderDetailModal({
               </div>
               <div>
                 <dt className="text-muted">Email</dt>
-                <dd className="font-medium">{order.userEmail}</dd>
+                <dd className="font-medium">{order.userEmail || "—"}</dd>
               </div>
               <div>
                 <dt className="text-muted">Phone / WhatsApp</dt>
@@ -151,6 +206,12 @@ function OrderDetailModal({
                 <dt className="text-muted">Country</dt>
                 <dd className="font-medium">{order.userCountry || "—"}</dd>
               </div>
+              {order.channel === "WHATSAPP" && (
+                <div>
+                  <dt className="text-muted">Deliver to</dt>
+                  <dd className="font-medium">{order.deliverTo || "—"}</dd>
+                </div>
+              )}
               <div>
                 <dt className="text-muted">Placed</dt>
                 <dd className="font-medium">{formatDate(order.createdAt)}</dd>
@@ -158,11 +219,31 @@ function OrderDetailModal({
             </dl>
           </section>
 
+          {order.buyerNote && (
+            <section>
+              <h3 className="mb-1 text-sm font-semibold text-foreground">Buyer’s note</h3>
+              <p className="whitespace-pre-wrap text-sm">{order.buyerNote}</p>
+            </section>
+          )}
+
+          {!isListing && order.remarks && (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              <span className="font-medium">Check:</span> {order.remarks}
+            </p>
+          )}
+
           {!isListing && (
             <section className="rounded-xl border border-border bg-light-gray/30 p-4">
               <h3 className="mb-3 text-sm font-semibold text-foreground">
                 Enquiry status
               </h3>
+              {order.status === "OPENED" && (
+                <p className="mb-3 text-sm text-muted">
+                  The buyer opened WhatsApp with this enquiry. Look for{" "}
+                  <span className="font-semibold text-foreground">{order.orderNumber}</span>{" "}
+                  in your chats, then mark it as received.
+                </p>
+              )}
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <Label htmlFor="enq-status">Status</Label>
@@ -172,7 +253,14 @@ function OrderDetailModal({
                     value={enquiryStatus === "PLACED" ? "NEW" : enquiryStatus}
                     onChange={(e) => setEnquiryStatus(e.target.value as Order["status"])}
                   >
-                    <option value="NEW">New</option>
+                    {order.channel === "WHATSAPP" ? (
+                      <>
+                        <option value="OPENED">Opened in WhatsApp</option>
+                        <option value="RECEIVED">Received</option>
+                      </>
+                    ) : (
+                      <option value="NEW">New</option>
+                    )}
                     <option value="CONTACTED">Contacted</option>
                     <option value="QUOTED">Quoted</option>
                     <option value="CLOSED">Closed</option>
@@ -245,7 +333,7 @@ function OrderDetailModal({
                   <p>
                     <span className="text-muted">Price:</span>{" "}
                     {order.productPrice != null
-                      ? `${order.productCurrency ?? "USD"} ${order.productPrice}`
+                      ? `${PRICE_TERM} ${order.productCurrency ?? "USD"} ${order.productPrice} / ${PRICE_UNIT}`
                       : "—"}
                   </p>
                 </div>
@@ -259,7 +347,7 @@ function OrderDetailModal({
           ) : (
             <section>
               <h3 className="mb-3 text-sm font-semibold text-foreground">
-                Order items ({order.items.length})
+                Products ({order.items.length})
               </h3>
               <ul className="space-y-3">
                 {order.items.map((item) => (
@@ -267,8 +355,8 @@ function OrderDetailModal({
                     key={item.id}
                     className="flex gap-3 rounded-xl border border-border p-3"
                   >
-                    <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-light-gray">
-                      {item.productImage ? (
+                    {item.productImage ? (
+                      <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-light-gray">
                         <Image
                           src={storageUrl(item.productImage)}
                           alt={item.productName}
@@ -276,15 +364,15 @@ function OrderDetailModal({
                           className="object-cover"
                           unoptimized
                         />
-                      ) : null}
-                    </div>
+                      </div>
+                    ) : null}
                     <div className="min-w-0 flex-1">
                       <p className="font-medium">{item.productName}</p>
                       <p className="text-sm text-muted">
                         Qty: {item.quantity} {item.moqUnit}
                       </p>
                       <p className="text-sm font-semibold">
-                        {item.currency} {item.price}
+                        {PRICE_TERM} {item.currency} {item.price} / {PRICE_UNIT}
                       </p>
                     </div>
                   </li>
@@ -363,11 +451,31 @@ function OrderDetailModal({
 }
 
 export default function EnquiriesPage() {
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
-  const [searchInput, setSearchInput] = useState("");
-  const [kind, setKind] = useState<"" | OrderKind>("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  const viewParam = searchParams.get("view") ?? "";
+  const view: EnquiryView =
+    viewParam in VIEWS ? (viewParam as EnquiryView) : "whatsapp";
+  const search = searchParams.get("q") ?? "";
+  const page = Math.max(1, Number(searchParams.get("page")) || 1);
+  const selectedId = searchParams.get("id");
+  const statuses = view === "seller" ? SELLER_STATUSES : BUYER_STATUSES;
+  const status =
+    statuses.find((s) => s.key === searchParams.get("status")) ?? statuses[0];
+
+  const [searchInput, setSearchInput] = useState(search);
+
+  const setParams = (patch: Record<string, string | null>) => {
+    const next = new URLSearchParams(searchParams.toString());
+    for (const [key, value] of Object.entries(patch)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    const query = next.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
 
   const { data: selectedDetail } = useQuery({
     queryKey: ["order", selectedId],
@@ -377,16 +485,16 @@ export default function EnquiriesPage() {
 
   const selected = selectedDetail ?? null;
 
-  const listParams = useMemo(
+  // A reference can be typed in any tab, so a search looks everywhere
+  const listParams = useMemo<OrderListParams>(
     () => ({
       page,
       limit: 20,
-      search,
       sortBy: "createdAt",
-      sortOrder: "desc" as const,
-      ...(kind ? { kind } : {}),
+      sortOrder: "desc",
+      ...(search ? { search } : { ...VIEWS[view], status: status.status }),
     }),
-    [page, search, kind],
+    [page, search, view, status],
   );
 
   const { data, isLoading } = useQuery({
@@ -394,62 +502,72 @@ export default function EnquiriesPage() {
     queryFn: () => ordersApi.list(listParams),
   });
 
+  const qc = useQueryClient();
+  const receive = useMutation({
+    mutationFn: (id: string) => ordersApi.updateStatus(id, { status: "RECEIVED" }),
+    onSuccess: () => {
+      toast.success("Marked as received");
+      void qc.invalidateQueries({ queryKey: ["orders"] });
+      void qc.invalidateQueries({ queryKey: ["order"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+    onError: (err) => toast.error(formatApiError(err)),
+  });
+
   const rows = data?.data ?? [];
   const meta = data?.meta;
   const totalPages = meta?.totalPages ?? 1;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold">Enquiries</h2>
-        <p className="mt-1 text-sm text-muted">
-          Buyer cart orders and seller product submissions awaiting review.
-        </p>
-      </div>
+    <div className="space-y-5">
+      <InboxTabs active={search ? null : view} />
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
         <form
-          className="relative flex-1"
+          className="relative w-full lg:max-w-md"
           onSubmit={(e) => {
             e.preventDefault();
-            setSearch(searchInput.trim());
-            setPage(1);
+            setParams({ q: searchInput.trim(), page: null });
           }}
         >
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
           <Input
+            type="search"
             value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Search order #, name, email…"
+            onChange={(e) => {
+              setSearchInput(e.target.value);
+              if (!e.target.value && search) setParams({ q: null, page: null });
+            }}
+            aria-label="Search enquiries"
+            placeholder="Reference from WhatsApp, name or company"
             className="pl-10"
           />
         </form>
-        <div className="flex gap-2">
-          {(
-            [
-              { id: "", label: "All" },
-              { id: "BUYER_ORDER", label: "Buyer" },
-              { id: "SELLER_LISTING", label: "Seller" },
-            ] as const
-          ).map((opt) => (
-            <button
-              key={opt.id || "all"}
-              type="button"
-              onClick={() => {
-                setKind(opt.id);
-                setPage(1);
-              }}
-              className={cn(
-                "rounded-lg px-3 py-2 text-xs font-semibold transition-colors",
-                kind === opt.id
-                  ? "bg-primary text-white"
-                  : "border border-border bg-white text-muted hover:bg-light-gray",
-              )}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
+        {search ? (
+          <p className="text-sm text-muted">
+            {meta?.total ?? 0} found for “{search}” in all enquiries and seller
+            products.
+          </p>
+        ) : (
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Status">
+            {statuses.map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                aria-pressed={status.key === opt.key}
+                onClick={() => setParams({ status: opt.key, page: null })}
+                className={cn(
+                  "rounded-full px-3 py-1.5 text-sm font-medium transition-colors",
+                  status.key === opt.key
+                    ? "bg-primary text-white"
+                    : "border border-border bg-white text-muted hover:text-foreground",
+                )}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="overflow-hidden rounded-xl border border-border bg-white shadow-sm">
@@ -457,10 +575,9 @@ export default function EnquiriesPage() {
           <table className="w-full min-w-[720px] text-left text-sm">
             <thead className="border-b border-border bg-light-gray/60 text-xs uppercase tracking-wide text-muted">
               <tr>
-                <th className="px-4 py-3 font-semibold">Order #</th>
-                <th className="px-4 py-3 font-semibold">Type</th>
-                <th className="px-4 py-3 font-semibold">User</th>
-                <th className="px-4 py-3 font-semibold">Items</th>
+                <th className="px-4 py-3 font-semibold">Reference</th>
+                <th className="px-4 py-3 font-semibold">From</th>
+                <th className="px-4 py-3 font-semibold">Products</th>
                 <th className="px-4 py-3 font-semibold">Status</th>
                 <th className="px-4 py-3 font-semibold">Date</th>
                 <th className="px-4 py-3 font-semibold">Action</th>
@@ -469,22 +586,28 @@ export default function EnquiriesPage() {
             <tbody>
               {isLoading && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-muted">
-                    Loading orders…
+                  <td colSpan={6} className="px-4 py-10 text-center text-muted">
+                    Loading enquiries…
                   </td>
                 </tr>
               )}
               {!isLoading && rows.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-muted">
-                    No orders yet.
+                  <td colSpan={6} className="px-4 py-10 text-center text-muted">
+                    {search || status.key
+                      ? "Nothing matches. Try another status or search."
+                      : "Nothing here yet."}
                   </td>
                 </tr>
               )}
               {rows.map((order) => (
                 <tr key={order.id} className="border-b border-border last:border-0">
-                  <td className="px-4 py-3 font-semibold">{order.orderNumber}</td>
-                  <td className="px-4 py-3 text-muted">{kindLabel(order.kind)}</td>
+                  <td className="whitespace-nowrap px-4 py-3">
+                    <div className="font-semibold">{order.orderNumber}</div>
+                    {(search || view === "all") && (
+                      <div className="text-xs text-muted">{kindLabel(order)}</div>
+                    )}
+                  </td>
                   <td className="px-4 py-3">
                     <div className="font-medium">{order.userName}</div>
                     <div className="text-xs text-muted">{order.userEmail}</div>
@@ -499,24 +622,38 @@ export default function EnquiriesPage() {
                   <td className="px-4 py-3">
                     <span
                       className={cn(
-                        "inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold",
+                        "inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold",
                         statusClass(order.status),
                       )}
                     >
-                      {order.status.replaceAll("_", " ")}
+                      {statusLabel(order.status)}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-muted">{formatDate(order.createdAt)}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-muted">{formatDate(order.createdAt)}</td>
                   <td className="px-4 py-3">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="gap-1.5"
-                      onClick={() => setSelectedId(order.id)}
-                    >
-                      <Eye className="h-3.5 w-3.5" />
-                      View
-                    </Button>
+                    <div className="flex gap-2 whitespace-nowrap">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="gap-1.5"
+                        onClick={() => setParams({ id: order.id })}
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        View
+                      </Button>
+                      {order.status === "OPENED" && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="gap-1.5"
+                          disabled={receive.isPending}
+                          onClick={() => receive.mutate(order.id)}
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Mark received
+                        </Button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -534,7 +671,7 @@ export default function EnquiriesPage() {
                 size="sm"
                 variant="outline"
                 disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                onClick={() => setParams({ page: String(page - 1) })}
               >
                 Previous
               </Button>
@@ -542,7 +679,7 @@ export default function EnquiriesPage() {
                 size="sm"
                 variant="outline"
                 disabled={page >= totalPages}
-                onClick={() => setPage((p) => p + 1)}
+                onClick={() => setParams({ page: String(page + 1) })}
               >
                 Next
               </Button>
@@ -552,7 +689,7 @@ export default function EnquiriesPage() {
       </div>
 
       {selectedId && selected && (
-        <OrderDetailModal order={selected} onClose={() => setSelectedId(null)} />
+        <OrderDetailModal order={selected} onClose={() => setParams({ id: null })} />
       )}
       {selectedId && !selected && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45">

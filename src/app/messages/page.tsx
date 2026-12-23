@@ -15,7 +15,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { InboxTabs } from "@/components/admin/inbox-tabs";
 import { leadsApi } from "@/lib/api";
+import { useConfirm } from "@/providers/confirm-provider";
 import { storageUrl } from "@/lib/api/client";
 import { formatApiError, formatDate, cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -52,6 +54,7 @@ function asLead(row: Record<string, unknown>): LeadRecord {
 
 export default function MessagesPage() {
   const qc = useQueryClient();
+  const confirm = useConfirm();
   const searchParams = useSearchParams();
   const typeFromUrl = searchParams.get("type") ?? "";
 
@@ -109,6 +112,7 @@ export default function MessagesPage() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["messages"] });
       void qc.invalidateQueries({ queryKey: ["messages-unread"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
       void qc.invalidateQueries({ queryKey: ["message"] });
     },
   });
@@ -121,6 +125,7 @@ export default function MessagesPage() {
       );
       void qc.invalidateQueries({ queryKey: ["messages"] });
       void qc.invalidateQueries({ queryKey: ["messages-unread"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
     onError: (err) => toast.error(formatApiError(err)),
   });
@@ -147,6 +152,7 @@ export default function MessagesPage() {
       setSelectedId(null);
       void qc.invalidateQueries({ queryKey: ["messages"] });
       void qc.invalidateQueries({ queryKey: ["messages-unread"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
     onError: (err) => toast.error(formatApiError(err)),
   });
@@ -170,7 +176,9 @@ export default function MessagesPage() {
   const payload = detail ? leadPayload(detail) : {};
 
   return (
-    <div className="-mx-2 flex h-[calc(100dvh-7.5rem)] min-h-[520px] flex-col overflow-hidden rounded-xl border border-border bg-white shadow-sm sm:-mx-0">
+    <div className="space-y-5">
+    <InboxTabs active="messages" />
+    <div className="-mx-2 flex h-[calc(100dvh-11.5rem)] min-h-[520px] flex-col overflow-hidden rounded-xl border border-border bg-white shadow-sm sm:-mx-0">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2.5 sm:px-4">
         <div className="flex items-center gap-2">
@@ -397,10 +405,15 @@ export default function MessagesPage() {
                   size="sm"
                   variant="ghost"
                   className="text-red-600 hover:bg-red-50 hover:text-red-700"
-                  onClick={() => {
-                    if (confirm("Delete this message?")) {
-                      deleteMutation.mutate(detail.id);
-                    }
+                  aria-label="Delete message"
+                  onClick={async () => {
+                    const answer = await confirm({
+                      title: `Delete the message from ${detail.contactName || detail.email}?`,
+                      description:
+                        "To keep a record, set its status to Closed instead. Deleting cannot be undone.",
+                      confirmLabel: "Delete permanently",
+                    });
+                    if (answer === "confirm") deleteMutation.mutate(detail.id);
                   }}
                 >
                   <Trash2 className="h-4 w-4" />
@@ -513,6 +526,11 @@ export default function MessagesPage() {
                         moqUnit?: string;
                       })
                     : null;
+                // Quotes sent before prices were shown per ton have no unit stored
+                const targetUnit =
+                  typeof payload.targetPriceUnit === "string"
+                    ? payload.targetPriceUnit
+                    : quoteProduct?.moqUnit;
                 const quoteNote =
                   typeof payload.note === "string" ? payload.note : "";
 
@@ -554,7 +572,7 @@ export default function MessagesPage() {
                         <span className="font-semibold">Target price: </span>
                         {payload.targetPrice != null && payload.targetPrice !== ""
                           ? `${String(payload.targetPrice)} ${quoteProduct?.currency ?? ""}${
-                              quoteProduct?.moqUnit ? ` / ${quoteProduct.moqUnit}` : ""
+                              targetUnit ? ` / ${targetUnit}` : ""
                             }`.trim()
                           : "—"}
                       </p>
@@ -626,6 +644,7 @@ export default function MessagesPage() {
           )}
         </div>
       </div>
+    </div>
     </div>
   );
 }

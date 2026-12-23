@@ -17,12 +17,14 @@ import {
   Home,
   ChevronLeft,
   Menu,
+  X,
   ShoppingBag,
   LogOut,
   Store,
   BarChart3,
   Palette,
-  Mail,
+  CircleHelp,
+  Quote,
   UserPlus,
   ClipboardList,
 } from "lucide-react";
@@ -32,7 +34,7 @@ import { UserButton } from "@clerk/nextjs";
 import { cn } from "@/lib/utils";
 import type { PortalRole } from "@/lib/auth/roles";
 import { usePortalUser } from "@/hooks/use-portal-user";
-import { leadsApi } from "@/lib/api";
+import { leadsApi, ordersApi, WAITING } from "@/lib/api";
 import { getMessagesSeenAt } from "@/lib/messages";
 import { STOREFRONT_URL } from "@/lib/site-urls";
 
@@ -40,33 +42,56 @@ type NavItem = {
   href: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  roles: PortalRole[];
-  badge?: "messages";
+  /** Other addresses that belong to this item */
+  also?: string[];
 };
 
-const navItems: NavItem[] = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard, roles: ["admin"] },
-  { href: "/orders", label: "Enquiries", icon: ClipboardList, roles: ["admin"] },
-  { href: "/categories", label: "Categories", icon: FolderTree, roles: ["admin"] },
-  { href: "/products", label: "Products", icon: Package, roles: ["admin"] },
+const navGroups: { title?: string; items: NavItem[] }[] = [
+  { items: [{ href: "/", label: "Dashboard", icon: LayoutDashboard }] },
   {
-    href: "/messages",
-    label: "Messages",
-    icon: Mail,
-    roles: ["admin"],
-    badge: "messages",
+    title: "Sales",
+    items: [
+      { href: "/orders", label: "Enquiries", icon: ClipboardList, also: ["/messages"] },
+      { href: "/customers", label: "Customers", icon: Users },
+    ],
   },
-  { href: "/suppliers", label: "Suppliers", icon: Truck, roles: ["admin"] },
-  { href: "/customers", label: "Customers", icon: Users, roles: ["admin"] },
-  { href: "/users", label: "Users", icon: UserPlus, roles: ["admin"] },
-  { href: "/banners", label: "Banner Management", icon: PanelTop, roles: ["admin"] },
-  { href: "/homepage-sections", label: "Homepage Sections", icon: Home, roles: ["admin"] },
-  { href: "/countries", label: "Countries", icon: Globe, roles: ["admin"] },
-  { href: "/product-images", label: "Product Images", icon: ImageIcon, roles: ["admin"] },
-  { href: "/theme", label: "Theme & Branding", icon: Palette, roles: ["admin"] },
-  { href: "/settings", label: "Settings", icon: Settings, roles: ["admin"] },
-  { href: "/backup", label: "Backup & Restore", icon: Database, roles: ["admin"] },
+  {
+    title: "Catalogue",
+    items: [
+      { href: "/products", label: "Products", icon: Package },
+      { href: "/categories", label: "Categories", icon: FolderTree },
+      { href: "/product-images", label: "Product images", icon: ImageIcon },
+      { href: "/countries", label: "Countries", icon: Globe },
+      { href: "/suppliers", label: "Suppliers", icon: Truck },
+    ],
+  },
+  {
+    title: "Website",
+    items: [
+      { href: "/homepage-sections", label: "Homepage", icon: Home },
+      { href: "/banners", label: "Banners", icon: PanelTop },
+      { href: "/faqs", label: "FAQs", icon: CircleHelp },
+      { href: "/testimonials", label: "Testimonials", icon: Quote },
+      { href: "/theme", label: "Theme & branding", icon: Palette },
+    ],
+  },
+  {
+    title: "System",
+    items: [
+      { href: "/settings", label: "Settings", icon: Settings },
+      { href: "/users", label: "Users", icon: UserPlus },
+      { href: "/backup", label: "Backup & restore", icon: Database },
+    ],
+  },
 ];
+
+const under = (pathname: string, href: string) =>
+  href === "/"
+    ? pathname === "/"
+    : pathname === href || pathname.startsWith(`${href}/`);
+
+const isActive = (pathname: string, item: NavItem) =>
+  [item.href, ...(item.also ?? [])].some((href) => under(pathname, href));
 
 const roleLabels: Record<PortalRole, string> = {
   admin: "Operations",
@@ -97,20 +122,33 @@ function PortalSidebar() {
     refetchInterval: 30_000,
   });
 
-  const unreadBadge = unreadData?.count ?? 0;
+  const { data: waitingData } = useQuery({
+    queryKey: ["orders", "waiting-count"],
+    queryFn: () =>
+      ordersApi.list({ kind: "BUYER_ORDER", status: WAITING, limit: 1 }),
+    enabled: user?.role === "admin",
+    refetchInterval: 30_000,
+  });
+
+  const waiting = waitingData?.meta.total ?? 0;
+  const unread = pathname.startsWith("/messages") ? 0 : (unreadData?.count ?? 0);
+  const badge = waiting + unread;
 
   if (!user) return null;
-
-  const nav = navItems.filter((item) => item.roles.includes(user.role));
 
   return (
     <>
       <button
         type="button"
-        className="fixed left-4 top-4 z-50 rounded-lg bg-sidebar p-2 text-white lg:hidden"
+        className={cn(
+          "fixed top-4 z-50 rounded-lg bg-sidebar p-2 text-white lg:hidden",
+          open ? "left-52" : "left-4",
+        )}
+        aria-label={open ? "Close menu" : "Open menu"}
+        aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <Menu className="h-5 w-5" />
+        {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
       </button>
 
       <aside
@@ -144,37 +182,41 @@ function PortalSidebar() {
         </div>
 
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-4">
-          {nav.map((item) => {
-            const active =
-              item.href === "/"
-                ? pathname === item.href
-                : pathname.startsWith(item.href);
-            const showMessagesBadge =
-              item.badge === "messages" &&
-              unreadBadge > 0 &&
-              !pathname.startsWith("/messages");
-            return (
-              <Link
-                key={`${item.href}-${item.label}`}
-                href={item.href}
-                onClick={() => setOpen(false)}
-                className={cn(
-                  "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
-                  active
-                    ? "bg-primary text-white shadow-sm"
-                    : "text-white/70 hover:bg-sidebar-hover hover:text-white",
+          {user.role === "admin" &&
+            navGroups.map((group, i) => (
+              <div key={group.title ?? i} className={i > 0 ? "pt-4" : undefined}>
+                {group.title && (
+                  <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-white/50">
+                    {group.title}
+                  </p>
                 )}
-              >
-                <item.icon className="h-4 w-4 shrink-0" />
-                <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                {showMessagesBadge && (
-                  <span className="ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-red-500 px-1.5 text-[10px] font-bold leading-none text-white shadow-sm">
-                    {unreadBadge > 99 ? "99+" : unreadBadge}
-                  </span>
-                )}
-              </Link>
-            );
-          })}
+                {group.items.map((item) => (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setOpen(false)}
+                    aria-current={isActive(pathname, item) ? "page" : undefined}
+                    className={cn(
+                      "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                      isActive(pathname, item)
+                        ? "bg-white/15 text-white"
+                        : "text-white/75 hover:bg-sidebar-hover hover:text-white",
+                    )}
+                  >
+                    <item.icon className="h-4 w-4 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    {item.href === "/orders" && badge > 0 && (
+                      <span
+                        title={`${waiting} waiting for a reply, ${unread} new messages`}
+                        className="ml-auto flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-bold leading-none text-white"
+                      >
+                        {badge > 99 ? "99+" : badge}
+                      </span>
+                    )}
+                  </Link>
+                ))}
+              </div>
+            ))}
         </nav>
 
         <div className="space-y-1 border-t border-white/10 p-4">
@@ -209,15 +251,11 @@ function PortalSidebar() {
   );
 }
 
-function getHeaderTitle(pathname: string, role: PortalRole): string {
-  if (pathname === "/") return "Operations Dashboard";
-  if (pathname.startsWith("/orders")) return "Orders";
-  if (pathname.startsWith("/messages")) return "Messages";
-  if (pathname.startsWith("/users")) return "Users";
-  if (pathname.startsWith("/products")) return "Products";
-  if (pathname.startsWith("/theme")) return "Theme & Branding";
-  if (pathname.startsWith("/settings")) return "Settings";
-  return "MFresh Portal";
+function getHeaderTitle(pathname: string): string {
+  const item = navGroups
+    .flatMap((group) => group.items)
+    .find((entry) => isActive(pathname, entry));
+  return item?.label ?? "MFresh Portal";
 }
 
 export function PortalShell({ children }: { children: React.ReactNode }) {
@@ -241,7 +279,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-20 border-b border-border bg-white/95 backdrop-blur-md">
           <div className="flex h-16 items-center justify-between px-6 lg:px-8">
             <h1 className="text-lg font-semibold text-foreground lg:ml-0 ml-12">
-              {user ? getHeaderTitle(pathname, user.role) : "MFresh Portal"}
+              {user ? getHeaderTitle(pathname) : "MFresh Portal"}
             </h1>
             {user && (
               <div className="flex items-center gap-3">

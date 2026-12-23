@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import { CheckCircle2, Plus, Upload, X } from "lucide-react";
+import { useConfirm } from "@/providers/confirm-provider";
 import { toast } from "sonner";
 import { Label } from "@/components/ui/input";
 import { uploadImage, deleteImage, storageUrl } from "@/lib/api/client";
@@ -27,6 +28,7 @@ export function ProductAdditionalImagesUploader({
   onUploadingChange,
   disabled = false,
 }: ProductAdditionalImagesUploaderProps) {
+  const confirm = useConfirm();
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -94,7 +96,11 @@ export function ProductAdditionalImagesUploader({
 
   const remove = async (img: UploadedImage) => {
     if (loading) return;
-    if (!confirm("Remove this additional image?")) return;
+    const answer = await confirm({
+      title: "Remove this additional photo?",
+      confirmLabel: "Remove photo",
+    });
+    if (answer !== "confirm") return;
     try {
       await deleteImage(img.id);
       if (newImageIds.includes(img.id)) {
