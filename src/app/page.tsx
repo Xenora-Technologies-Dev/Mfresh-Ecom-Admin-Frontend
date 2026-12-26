@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, ClipboardList, Clock, Mail, Store } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { dashboardApi } from "@/lib/api";
+import { ApiError } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 
 function waitingFor(date: string): string {
@@ -13,6 +14,20 @@ function waitingFor(date: string): string {
   if (hours < 24) return `${hours} h`;
   const days = Math.floor(hours / 24);
   return days === 1 ? "1 day" : `${days} days`;
+}
+
+function loadErrorText(error: unknown): string {
+  // No answer at all, or the host's own page while the server starts
+  if (!(error instanceof ApiError) || [502, 503, 504].includes(error.status)) {
+    return "The server did not respond. It may be starting up, which can take up to a minute. Your data is not affected.";
+  }
+  if (error.status === 401) {
+    return `The server did not accept your sign-in. It answered: "${error.message}". If signing out and in again does not help, check the sign-in settings on the server.`;
+  }
+  if (error.status === 403) {
+    return "Your account does not have administrator access on the server.";
+  }
+  return `The server reported a problem (error ${error.status}). Your data is not affected.`;
 }
 
 function Panel({
@@ -48,7 +63,7 @@ const ROW =
   "flex items-center justify-between gap-3 px-5 py-3 text-sm hover:bg-background";
 
 export default function DashboardPage() {
-  const { data, isLoading, isError, isFetching, refetch } = useQuery({
+  const { data, error, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["dashboard"],
     queryFn: () => dashboardApi.stats(),
     refetchInterval: 60_000,
@@ -62,8 +77,7 @@ export default function DashboardPage() {
       >
         <h2 className="text-lg font-semibold">The dashboard could not load</h2>
         <p className="mt-2 text-sm text-muted">
-          The server may be starting up, which can take up to a minute. Your data
-          is not affected.
+          {loadErrorText(error)}
         </p>
         <Button
           className="mt-5"
