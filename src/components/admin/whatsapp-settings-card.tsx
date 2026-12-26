@@ -6,14 +6,15 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { settingsApi } from "@/lib/api";
-import { PRICE_TERM, PRICE_UNIT } from "@/lib/price-basis";
+import { DEFAULT_PRICE_UNIT, PRICE_TERM } from "@/lib/price-basis";
 import { formatApiError } from "@/lib/utils";
 
+/** The storefront uses this number until one is set here. */
+const DEFAULT_NUMBER = "+971 56 894 5552";
 const DEFAULT_GREETING = "Hello M Fresh, I would like a quote for:";
 
 type Values = {
   number: string;
-  enabled: boolean;
   greeting: string;
   showPrices: boolean;
 };
@@ -25,7 +26,7 @@ function parseNumber(text: string): string | null {
   return digits === "" || /^[1-9]\d{7,14}$/.test(digits) ? digits : null;
 }
 
-/** Number, switch and message for the storefront's WhatsApp enquiries. */
+/** Number and message for the storefront's WhatsApp enquiries. */
 export function WhatsAppSettingsCard({
   settings,
 }: {
@@ -35,7 +36,6 @@ export function WhatsAppSettingsCard({
   const get = (key: string) => settings.find((s) => s.key === key)?.value;
   const [values, setValues] = useState<Values>(() => ({
     number: get("whatsapp_number") ? `+${String(get("whatsapp_number"))}` : "",
-    enabled: get("whatsapp_enabled") !== false,
     greeting: String(get("whatsapp_greeting") ?? "") || DEFAULT_GREETING,
     showPrices: get("whatsapp_show_prices") === true,
   }));
@@ -48,7 +48,7 @@ export function WhatsAppSettingsCard({
     "",
     "Frozen Dorab (MF20394)",
     "Quantity: 2 FCL",
-    ...(values.showPrices ? [`Guide price: ${PRICE_TERM} USD 900/${PRICE_UNIT}`] : []),
+    ...(values.showPrices ? [`Guide price: ${PRICE_TERM} USD 900/${DEFAULT_PRICE_UNIT}`] : []),
     "",
     "Name: Sample Buyer",
     "Ref: WA-SAMPLE2",
@@ -58,7 +58,6 @@ export function WhatsAppSettingsCard({
     mutationFn: () =>
       settingsApi.bulk([
         { key: "whatsapp_number", value: digits ?? values.number },
-        { key: "whatsapp_enabled", value: values.enabled },
         { key: "whatsapp_greeting", value: greeting },
         { key: "whatsapp_show_prices", value: values.showPrices },
       ]),
@@ -79,21 +78,12 @@ export function WhatsAppSettingsCard({
         </p>
       </div>
 
-      <label className="flex items-center gap-2 text-sm font-medium">
-        <input
-          type="checkbox"
-          checked={values.enabled}
-          onChange={(e) => set({ enabled: e.target.checked })}
-        />
-        Accept enquiries on WhatsApp
-      </label>
-
       <div className="space-y-1.5">
         <Label htmlFor="wa-number">WhatsApp number</Label>
         <Input
           id="wa-number"
           type="tel"
-          placeholder="+971 50 123 4567"
+          placeholder={DEFAULT_NUMBER}
           value={values.number}
           onChange={(e) => set({ number: e.target.value })}
           aria-invalid={digits === null}
@@ -105,8 +95,8 @@ export function WhatsAppSettingsCard({
         >
           {digits === null
             ? "Enter the full number with its country code, 8 to 15 digits, for example +971 50 123 4567."
-            : digits === "" || !values.enabled
-              ? "Enquiries are off: the storefront shows Contact us instead of WhatsApp."
+            : digits === ""
+              ? `While this is empty, enquiries go to ${DEFAULT_NUMBER}.`
               : "Include the country code. The number must be active on WhatsApp."}
         </p>
       </div>
@@ -128,7 +118,7 @@ export function WhatsAppSettingsCard({
           checked={values.showPrices}
           onChange={(e) => set({ showPrices: e.target.checked })}
         />
-        Include the guide price ({PRICE_TERM} per {PRICE_UNIT}) in the message
+        Include the guide price ({PRICE_TERM}, per the product&apos;s price unit) in the message
       </label>
 
       <div>

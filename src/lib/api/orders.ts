@@ -39,6 +39,7 @@ export interface OrderItem {
   moqUnit: string;
   price: number;
   currency: string;
+  priceUnit?: string;
 }
 
 export interface Order {

@@ -1,6 +1,6 @@
 "use client";
 
-import { PRICE_TERM, PRICE_UNIT } from "@/lib/price-basis";
+import { DEFAULT_PRICE_UNIT, PRICE_TERM } from "@/lib/price-basis";
 import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -333,7 +333,7 @@ function OrderDetailModal({
                   <p>
                     <span className="text-muted">Price:</span>{" "}
                     {order.productPrice != null
-                      ? `${PRICE_TERM} ${order.productCurrency ?? "USD"} ${order.productPrice} / ${PRICE_UNIT}`
+                      ? `${PRICE_TERM} ${order.productCurrency ?? "USD"} ${order.productPrice} / ${DEFAULT_PRICE_UNIT}`
                       : "—"}
                   </p>
                 </div>
@@ -372,7 +372,7 @@ function OrderDetailModal({
                         Qty: {item.quantity} {item.moqUnit}
                       </p>
                       <p className="text-sm font-semibold">
-                        {PRICE_TERM} {item.currency} {item.price} / {PRICE_UNIT}
+                        {PRICE_TERM} {item.currency} {item.price} / {item.priceUnit ?? DEFAULT_PRICE_UNIT}
                       </p>
                     </div>
                   </li>

@@ -15,12 +15,13 @@ import {
   ProductSpecsForm,
   type ProductSpecs,
 } from "@/components/admin/product-specs-form";
+import { PriceUnitSelect } from "@/components/admin/price-unit-select";
 import { CountryMultiSelect } from "@/components/admin/country-select";
 import type { UploadedImage } from "@/components/admin/multi-image-uploader";
 import { useUploadGuard } from "@/hooks/use-upload-guard";
 import { productsApi, categoriesApi } from "@/lib/api";
 import { storageUrl } from "@/lib/api/client";
-import { PRICE_TERM, PRICE_UNIT } from "@/lib/price-basis";
+import { DEFAULT_PRICE_UNIT, PRICE_TERM, priceUnitOf } from "@/lib/price-basis";
 import { formatApiError } from "@/lib/utils";
 
 type ImageUrlRow = {
@@ -62,6 +63,7 @@ function buildFormFromProduct(p: Record<string, unknown>) {
     minPrice: p.minPrice ?? p.price ?? "",
     maxPrice: p.maxPrice ?? p.price ?? "",
     currency: p.currency ?? "USD",
+    priceUnit: priceUnitOf(p),
     moq: p.moq ?? "",
     unit: p.unit ?? p.moqUnit ?? "kg",
     country: p.country ?? "",
@@ -105,6 +107,7 @@ function ProductFormPageContent() {
 
   const [form, setForm] = useState<Record<string, unknown>>({
     currency: "USD",
+    priceUnit: DEFAULT_PRICE_UNIT,
     unit: "kg",
     isActive: true,
     soldOut: false,
@@ -139,6 +142,8 @@ function ProductFormPageContent() {
     },
     [productId],
   );
+
+  const priceUnit = priceUnitOf(form);
 
   const specs =
     (form.specifications as ProductSpecs | null | undefined) ?? {};
@@ -222,6 +227,7 @@ function ProductFormPageContent() {
         minPrice,
         maxPrice,
         currency: form.currency || "USD",
+        priceUnit,
         moq: Number(form.moq),
         unit: String(form.unit).trim() || "kg",
         country: form.country || null,
@@ -238,15 +244,24 @@ function ProductFormPageContent() {
         payload.imageIds = newImageIds;
       }
 
-      if (isNew) return productsApi.create(payload);
-      return productsApi.update(productId!, payload);
+      const saved = isNew
+        ? await productsApi.create(payload)
+        : await productsApi.update(productId!, payload);
+      return saved as Record<string, unknown>;
     },
-    onSuccess: () => {
+    onSuccess: (saved) => {
       qc.invalidateQueries({ queryKey: ["products"] });
       if (productId) {
         qc.invalidateQueries({ queryKey: ["product", productId] });
       }
-      toast.success(isNew ? "Product created successfully" : "Product saved successfully");
+      // A backend older than price units saves the rest and ignores the unit
+      if (priceUnitOf(saved) !== priceUnit) {
+        toast.error(
+          `Product saved, but its price still shows per ${priceUnitOf(saved)}. The backend needs updating before price units can be saved.`,
+        );
+      } else {
+        toast.success(isNew ? "Product created successfully" : "Product saved successfully");
+      }
       router.push(listHref);
     },
     onError: (err) => toast.error(formatApiError(err)),
@@ -325,7 +340,7 @@ function ProductFormPageContent() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label>Min {PRICE_TERM} price (USD per {PRICE_UNIT}) *</Label>
+            <Label>Min {PRICE_TERM} price (USD per {priceUnit}) *</Label>
             <Input
               type="number"
               min={0}
@@ -340,7 +355,7 @@ function ProductFormPageContent() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label>Max {PRICE_TERM} price (USD per {PRICE_UNIT}) *</Label>
+            <Label>Max {PRICE_TERM} price (USD per {priceUnit}) *</Label>
             <Input
               type="number"
               min={0}
@@ -352,6 +367,12 @@ function ProductFormPageContent() {
                   maxPrice: e.target.value === "" ? "" : Number(e.target.value),
                 })
               }
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <PriceUnitSelect
+              value={priceUnit}
+              onChange={(unit) => setForm((f) => ({ ...f, priceUnit: unit }))}
             />
           </div>
           <div className="space-y-1.5">

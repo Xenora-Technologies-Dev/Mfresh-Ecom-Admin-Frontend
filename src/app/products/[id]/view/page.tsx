@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { productsApi } from "@/lib/api";
 import { storageUrl } from "@/lib/api/client";
 import { CountryFlags } from "@/components/admin/country-select";
-import { PRICE_TERM, PRICE_UNIT } from "@/lib/price-basis";
+import { PRICE_TERM, priceUnitOf } from "@/lib/price-basis";
 import { formatApiError, formatPriceUsd } from "@/lib/utils";
 
 function ProductViewPageContent() {
@@ -104,7 +104,7 @@ function ProductViewPageContent() {
               <dt className="text-muted">Min {PRICE_TERM} price</dt>
               <dd className="font-semibold">
                 {formatPriceUsd(Number(product.minPrice ?? product.price))}
-                /{PRICE_UNIT}
+                /{priceUnitOf(product)}
               </dd>
             </div>
             <div>
@@ -113,7 +113,7 @@ function ProductViewPageContent() {
                 {formatPriceUsd(
                   Number(product.maxPrice ?? product.minPrice ?? product.price),
                 )}
-                /{PRICE_UNIT}
+                /{priceUnitOf(product)}
               </dd>
             </div>
             <div>

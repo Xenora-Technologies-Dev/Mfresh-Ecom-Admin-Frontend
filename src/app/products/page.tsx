@@ -16,7 +16,7 @@ import { toast } from "sonner";
 import { DataTable, StatusBadge } from "@/components/admin/data-table";
 import { CountryFlags } from "@/components/admin/country-select";
 import { Button } from "@/components/ui/button";
-import { PRICE_TERM, PRICE_UNIT } from "@/lib/price-basis";
+import { PRICE_TERM, priceUnitOf } from "@/lib/price-basis";
 import { categoriesApi, productsApi, type ProductChange } from "@/lib/api";
 import { storageUrl } from "@/lib/api/client";
 import { downloadCsv, formatApiError, formatPriceUsd } from "@/lib/utils";
@@ -103,7 +103,7 @@ const columns: ColumnDef<Record<string, unknown>, unknown>[] = [
         min === max
           ? formatPriceUsd(min)
           : `${formatPriceUsd(min)} – ${formatPriceUsd(max)}`;
-      return `${range}/${PRICE_UNIT}`;
+      return `${range}/${priceUnitOf(row.original)}`;
     },
   },
   {
